@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Do Chão ao Topo</title>
+<meta name="description" content="A construção de um prédio de quatro pavimentos em 3D, do terreno vazio à entrega, conforme você rola a página.">
+<meta name="theme-color" content="#0b2447">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b2447'/%3E%3Cpath d='M9 27V6h14v21M9 13h14M9 20h14M5 27h22' fill='none' stroke='%23ffd23f' stroke-width='2'/%3E%3C/svg%3E">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dosis:wght@400;500;600&display=swap">
+
+<!-- Bibliotecas via CDN, todas com a versão fixada -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+    "gsap": "https://cdn.jsdelivr.net/npm/gsap@3.15.1/index.js",
+    "gsap/": "https://cdn.jsdelivr.net/npm/gsap@3.15.1/",
+    "lenis": "https://cdn.jsdelivr.net/npm/lenis@1.3.32/dist/lenis.mjs"
+  }
+}
+</script>
+
+<script>
+  // Esconde o título até o SplitText assumir. Se o CDN falhar, ele reaparece sozinho.
+  document.documentElement.classList.add('carregando');
+  setTimeout(() => document.documentElement.classList.remove('carregando'), 4000);
+</script>
+
+<style>
+  :root {
+    --fundo: #0b2447;
+    --linha: #cfe2f7;
+    --texto: #eef5fd;
+    --texto-2: #b9cfe8;
+    --amarelo: #ffd23f;
+    --margem: clamp(1.25rem, 5vw, 5rem);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; }
+
+  html { background: var(--fundo); -webkit-text-size-adjust: 100%; }
+
+  /* Regras exigidas pelo Lenis (equivalem ao lenis.css) */
+  html.lenis, html.lenis body { height: auto; }
+  .lenis.lenis-smooth { scroll-behavior: auto !important; }
+  .lenis.lenis-stopped { overflow: clip; }
+
+  body {
+    color: var(--texto);
+    font: 500 1.25rem/1.5 Dosis, "Trebuchet MS", sans-serif;
+    overflow-x: clip;
+  }
+
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--amarelo); outline-offset: 4px; }
+  ::selection { background: var(--amarelo); color: var(--fundo); }
+
+  /* ---------- Cena 3D: fixa, em tela cheia, atrás do texto ---------- */
+  #cena {
+    position: fixed; inset: 0 auto auto 0;
+    width: 100%; height: 100vh; height: 100lvh;
+    display: block;
+  }
+
+  /* Véu que garante a leitura do texto sobre as linhas da grade */
+  .veu {
+    position: fixed; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, var(--fundo) 8%, transparent 52%);
+    opacity: .85;
+  }
+
+  /* Cota de altura, posicionada pelo JavaScript sobre a cena */
+  #cota {
+    position: fixed; left: 0; top: 0;
+    padding: 0 .5rem;
+    color: var(--amarelo); background: var(--fundo);
+    font-size: 1.125rem; font-weight: 600; line-height: 1.4;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    pointer-events: none; visibility: hidden;
+  }
+
+  /* ---------- Barra de progresso ---------- */
+  .progresso {
+    position: fixed; z-index: 2; inset: 0 0 auto 0;
+    padding: 1rem var(--margem) 0;
+    background: linear-gradient(var(--fundo) 55%, transparent);
+  }
+  .trilho { position: relative; height: 3px; background: rgb(207 226 247 / .25); }
+  #barra {
+    position: absolute; inset: 0;
+    background: var(--amarelo);
+    transform: scaleX(0); transform-origin: left;
+  }
+  .progresso ol {
+    display: flex; justify-content: space-between;
+    list-style: none; padding: 0;
+  }
+  /* Itens de largura zero: cada nome fica centrado no seu ponto do trilho */
+  .progresso li { position: relative; width: 0; display: flex; justify-content: center; }
+  .progresso li:first-child { justify-content: flex-start; }
+  .progresso li:last-child { justify-content: flex-end; }
+  /* Cinco marcas no trilho, uma por etapa */
+  .trilho::after {
+    content: ""; position: absolute; inset: -4px 0;
+    background: repeating-linear-gradient(90deg, var(--linha) 0 2px, transparent 2px calc((100% - 2px) / 4));
+  }
+  .progresso a {
+    display: block; padding: .6rem 0 .9rem;
+    color: var(--texto-2); text-decoration: none;
+    font-size: 1.0625rem; line-height: 1.3;
+    transition: color .25s;
+  }
+  .progresso a:hover { color: var(--texto); }
+  .progresso a[aria-current] { color: var(--amarelo); font-weight: 600; }
+
+  /* ---------- Seções ---------- */
+  main { position: relative; z-index: 1; pointer-events: none; }
+  main a { pointer-events: auto; }
+
+  section {
+    height: 100vh; height: 100svh;
+    padding: 5rem var(--margem) 2rem;
+    display: flex; align-items: center;
+  }
+  .texto { width: min(38vw, 30rem); }
+  #abertura .texto { width: auto; }
+
+  h1, h2 { font-weight: 500; line-height: 1; letter-spacing: -.015em; }
+  h1 { font-size: clamp(3rem, min(10.5vw, 21vh), 11rem); line-height: .98; }
+  h1 span { display: block; }
+  h2 { font-size: clamp(2.5rem, min(6vw, 14vh), 6rem); }
+  p { margin-top: 1.25rem; max-width: 24rem; text-wrap: pretty; color: var(--texto); }
+
+  #abertura p { margin-top: 2.25rem; }
+
+  .carregando h1 { visibility: hidden; }
+
+  .voltar {
+    display: inline-block; margin-top: 1.5rem; padding: .7rem 1.25rem;
+    background: var(--amarelo); color: var(--fundo);
+    font-weight: 600; text-decoration: none;
+    transition: background .2s;
+  }
+  .voltar:hover { background: #ffe07a; }
+
+  /* ---------- Celular e telas em pé: prédio em cima, texto embaixo ---------- */
+  @media (max-aspect-ratio: 1/1) {
+    section { align-items: flex-end; padding-bottom: clamp(1.5rem, 5vh, 4rem); }
+    .texto, #abertura .texto { width: 100%; }
+    h1 { font-size: clamp(3rem, min(19vw, 13vh), 9rem); }
+    h2 { font-size: clamp(2.5rem, min(13vw, 9vh), 6rem); }
+    p { margin-top: .75rem; max-width: 30rem; }
+    #abertura p { margin-top: 1.25rem; }
+    .voltar { margin-top: 1rem; }
+    .veu { background: linear-gradient(0deg, var(--fundo) 26%, transparent 50%); }
+  }
+  @media (max-width: 480px) {
+    body { font-size: 1.125rem; }
+    .progresso a { font-size: .875rem; }
+    .progresso li { width: auto; } /* sem espaço para centrar: distribui por igual */
+    #cota { font-size: 1rem; }
+  }
+  @media (max-height: 480px) {
+    section { padding-top: 4rem; padding-bottom: 1rem; }
+    body { font-size: 1.0625rem; }
+    p, #abertura p { margin-top: .6rem; }
+    .voltar { margin-top: .75rem; padding: .4rem 1rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="cena" role="img" aria-label="Maquete 3D de um prédio de quatro pavimentos, montada conforme a página é rolada"></canvas>
+<div class="veu"></div>
+<div id="cota" aria-hidden="true"></div>
+
+<nav class="progresso" aria-label="Etapas da obra">
+  <div class="trilho"><div id="barra"></div></div>
+  <ol>
+    <li><a href="#abertura" aria-current="step">Abertura</a></li>
+    <li><a href="#fundacao">Fundação</a></li>
+    <li><a href="#estrutura">Estrutura</a></li>
+    <li><a href="#vedacao">Vedação</a></li>
+    <li><a href="#entrega">Entrega</a></li>
+  </ol>
+</nav>
+
+<main>
+  <section id="abertura">
+    <div class="texto">
+      <h1><span>Do Chão</span> <span>ao Topo</span></h1>
+      <p>Um terreno vazio e um prédio de quatro pavimentos. Role para construir.</p>
+    </div>
+  </section>
+
+  <section id="fundacao">
+    <div class="texto">
+      <h2>Fundação</h2>
+      <p>Doze sapatas espalham o peso do prédio pelo solo. Depois somem sob o aterro.</p>
+    </div>
+  </section>
+
+  <section id="estrutura">
+    <div class="texto">
+      <h2>Estrutura</h2>
+      <p>Pilares, vigas e laje. Cada pavimento se apoia no que ficou pronto embaixo.</p>
+    </div>
+  </section>
+
+  <section id="vedacao">
+    <div class="texto">
+      <h2>Vedação</h2>
+      <p>As paredes fecham os vãos, e as janelas entram logo atrás.</p>
+    </div>
+  </section>
+
+  <section id="entrega">
+    <div class="texto">
+      <h2>Entrega</h2>
+      <p>Quatro pavimentos, 13,7 metros de altura e as luzes acesas.</p>
+      <a class="voltar" href="#abertura">Voltar ao terreno</a>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger.js';
+import { SplitText } from 'gsap/SplitText.js';
+import Lenis from 'lenis';
+
+gsap.registerPlugin(ScrollTrigger, SplitText);
+
+const $ = (s) => document.querySelector(s);
+const emPe = window.matchMedia('(max-aspect-ratio: 1/1)'); // mesmo critério do CSS
+
+/* =====================================================================
+   THREE.JS: cena, luzes, terreno e prédio
+   Unidade da cena: 1 = 1 metro.
+   ===================================================================== */
+const COR = {
+  fundo: 0x0b2447, linha: 0xcfe2f7, amarelo: 0xffd23f,
+  concreto: 0x2c629f, parede: 0x5b93cf, vidro: 0x123866, aterro: 0x17406f, copa: 0x2a6a8f,
+};
+
+const canvas = $('#cena');
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false; // a sombra só é refeita quando algo muda
+} catch {
+  canvas.hidden = true; // sem WebGL, os textos continuam funcionando
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COR.fundo);
+scene.fog = new THREE.Fog(COR.fundo, 50, 120); // dissolve a grade no fundo
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 500);
+
+// Luz ambiente + luz direcional com sombras
+scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+const sol = new THREE.DirectionalLight(0xffffff, 2.4);
+sol.position.set(14, 30, 24);
+sol.castShadow = true;
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 5, far: 80 });
+sol.shadow.normalBias = 0.05;
+scene.add(sol);
+
+// --- Terreno: plano opaco (esconde o que está enterrado) + plano de sombra + grade
+const planoGeo = new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2);
+const chao = new THREE.Mesh(planoGeo, new THREE.MeshBasicMaterial({ color: COR.fundo }));
+chao.position.y = -0.03;
+const sombra = new THREE.Mesh(planoGeo, new THREE.ShadowMaterial({ color: 0x020b1a, opacity: 0.55 }));
+sombra.receiveShadow = true;
+scene.add(chao, sombra);
+
+for (const [divisoes, opacidade] of [[200, 0.13], [40, 0.3]]) {
+  const grade = new THREE.GridHelper(200, divisoes, COR.linha, COR.linha);
+  Object.assign(grade.material, { transparent: true, opacity: opacidade, depthWrite: false });
+  grade.position.y = 0.01;
+  scene.add(grade);
+}
+
+// --- Medidas do prédio
+const EIXO_X = [-6, -2, 2, 6], EIXO_Z = [-4.5, 0, 4.5];
+const PILAR = 0.35, PE = 3, BASE = 0.8, PAVIMENTOS = 4;
+const TOPO = BASE + PAVIMENTOS * PE, ALTURA_FINAL = TOPO + 0.9;
+
+// --- Marcação do lote: divisa tracejada, piquetes e a locação dos pilares
+{
+  const p = [[-10, -8.5], [10, -8.5], [10, 8.5], [-10, 8.5]];
+  const divisa = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(p.map(([x, z]) => new THREE.Vector3(x, 0.03, z))),
+    new THREE.LineDashedMaterial({ color: COR.amarelo, dashSize: 0.8, gapSize: 0.4 }));
+  divisa.computeLineDistances();
+  scene.add(divisa);
+  const piqueteMat = new THREE.MeshLambertMaterial({ color: COR.amarelo });
+  for (const [x, z] of p) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), piqueteMat);
+    m.position.set(x, 0.45, z);
+    m.castShadow = true;
+    scene.add(m);
+  }
+  const cruzes = [];
+  for (const x of EIXO_X) for (const z of EIXO_Z) {
+    cruzes.push(x - 0.6, 0.03, z, x + 0.6, 0.03, z, x, 0.03, z - 0.6, x, 0.03, z + 0.6);
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(cruzes, 3));
+  scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: COR.linha })));
+}
+
+// --- Materiais. As arestas nascem amarelas (em obra) e clareiam quando a etapa termina.
+const face = (color) => new THREE.MeshLambertMaterial({
+  color, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+});
+const aresta = (color = COR.amarelo) => new THREE.LineBasicMaterial({ color });
+const MAT = {
+  concreto: face(COR.concreto), parede: face(COR.parede), aterro: face(COR.aterro),
+  vidro: face(COR.vidro), vidroAceso: face(COR.vidro), porta: face(COR.amarelo), copa: face(COR.copa),
+};
+const arestaFundacao = aresta();
+const arestaEstrutura = Array.from({ length: PAVIMENTOS }, () => aresta());
+const arestaVedacao = Array.from({ length: PAVIMENTOS }, () => aresta());
+const arestaFinal = aresta(COR.linha);
+
+// Toda peça tem um progresso p (0 = não existe, 1 = pronta), que o GSAP anima,
+// e uma função que traduz p em posição e escala.
+const pecas = [];
+const caixa = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+
+function peca(geos, matFace, matAresta, [x, y, z], mover) {
+  const obj = new THREE.Group();
+  const malha = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos) : geos[0], matFace);
+  malha.castShadow = malha.receiveShadow = true;
+  const bordas = geos.map((g) => new THREE.EdgesGeometry(g));
+  obj.add(malha, new THREE.LineSegments(bordas.length > 1 ? mergeGeometries(bordas) : bordas[0], matAresta));
+  obj.position.set(x, y, z);
+  obj.visible = false;
+  scene.add(obj);
+  const item = { obj, p: 0, mover };
+  pecas.push(item);
+  return item;
+}
+
+// Movimentos possíveis
+const crescer = (o, p) => { o.scale.y = p; };                              // cresce da base para cima
+const emergir = (y, prof) => (o, p) => { o.position.y = y - prof * (1 - p); }; // sai de dentro do chão
+const icar = (y, curso) => (o, p) => {                                     // abre no piso e é içada
+  const s = Math.min(1, p / 0.35);
+  o.scale.set(s, 1, s);
+  o.position.y = y - curso * (1 - Math.max(0, (p - 0.25) / 0.75));
+};
+const icarViga = (y, curso) => (o, p) => {                                 // ganha altura no piso e é içada
+  o.scale.y = Math.min(1, p / 0.25);
+  o.position.y = y - curso * (1 - Math.max(0, (p - 0.2) / 0.8));
+};
+const encaixar = (pos, n) => (o, p) => {                                   // chega de fora da fachada
+  o.scale.setScalar(p);
+  o.position.set(pos[0] + n[0] * 1.6 * (1 - p), pos[1], pos[2] + n[1] * 1.6 * (1 - p));
+};
+
+// --- Fundação: 12 sapatas, vigas baldrame, aterro e laje do térreo
+const sapatas = [];
+for (const x of EIXO_X) for (const z of EIXO_Z) {
+  sapatas.push(peca(
+    [caixa(1.7, 0.35, 1.7, 0, 0.175, 0), caixa(0.7, 0.25, 0.7, 0, 0.475, 0)],
+    MAT.concreto, arestaFundacao, [x, 0, z], emergir(0, 0.75)));
+}
+const vigas = (h, y) => [
+  ...EIXO_Z.map((z) => caixa(12, h, 0.25, 0, y, z)),
+  ...EIXO_X.map((x) => caixa(0.25, h, 9, x, y, 0)),
+];
+const baldrame = peca(vigas(0.3, 0.42), MAT.concreto, arestaFundacao, [0, 0, 0], emergir(0, 0.6));
+const aterro = peca([caixa(14, 0.62, 11, 0, 0.31, 0)], MAT.aterro, arestaFinal, [0, 0, 0], crescer);
+const laje = () => [caixa(12.9, 0.2, 9.9, 0, -0.1, 0)]; // origem na face de cima
+const lajeTerreo = peca(laje(), MAT.concreto, arestaFundacao, [0, BASE, 0], icar(BASE, 0.15));
+
+// --- Estrutura: pilares, vigas e laje de cada pavimento
+const estrutura = arestaEstrutura.map((mat, i) => {
+  const y = BASE + i * PE;
+  const pilares = [];
+  for (const x of EIXO_X) for (const z of EIXO_Z) {
+    pilares.push(peca([caixa(PILAR, PE - 0.2, PILAR, 0, (PE - 0.2) / 2, 0)], MAT.concreto, mat, [x, y, z], crescer));
+  }
+  return {
+    pilares,
+    vigas: peca(vigas(0.4, 0.2), MAT.concreto, mat, [0, y + PE - 0.6, 0], icarViga(y + PE - 0.6, PE - 0.62)),
+    laje: peca(laje(), MAT.concreto, mat, [0, y + PE, 0], icar(y + PE, PE - 0.25)),
+  };
+});
+
+// --- Vedação: um painel de parede e um de janela por vão, em volta de cada pavimento
+const VAO_H = PE - 0.6, PEITORIL = 0.9, ESP = 0.18;
+const vaos = [];
+for (let i = 0; i < PAVIMENTOS; i++) {
+  const y = BASE + i * PE;
+  const lados = [ // centro do vão, normal da fachada, largura livre
+    ...[-4, 0, 4].map((x) => ({ x, z: 4.5, n: [0, 1], w: 4 - PILAR })),
+    ...[2.25, -2.25].map((z) => ({ x: 6, z, n: [1, 0], w: 4.5 - PILAR })),
+    ...[4, 0, -4].map((x) => ({ x, z: -4.5, n: [0, -1], w: 4 - PILAR })),
+    ...[-2.25, 2.25].map((z) => ({ x: -6, z, n: [-1, 0], w: 4.5 - PILAR })),
+  ];
+  lados.forEach(({ x, z, n, w }, j) => {
+    const porta = i === 0 && j === 1;
+    const meia = !porta && (i + j) % 2 === 0;      // alterna janela larga e meia janela
+    const cheio = porta ? w * 0.3 : meia ? w * 0.42 : 0; // trecho de parede inteira
+    const lado = i % 2 ? 1 : -1;
+    const abertura = w - cheio;                    // trecho com janela
+    const cx = -lado * cheio / 2;                  // centro da janela no vão
+    const sill = porta ? 0 : PEITORIL;
+
+    const paredes = [];
+    if (cheio) paredes.push(caixa(cheio, VAO_H, ESP, lado * (w - cheio) / 2, VAO_H / 2, 0));
+    if (sill) paredes.push(caixa(abertura, sill, ESP, cx, sill / 2, 0));
+
+    const folhas = meia || porta ? 2 : 3, lf = abertura / folhas, hj = VAO_H - sill;
+    const vidros = Array.from({ length: folhas }, (_, k) =>
+      caixa(lf - 0.06, hj - 0.06, 0.08, (k - (folhas - 1) / 2) * lf, 0, 0));
+
+    const giro = Math.atan2(n[0], n[1]);
+    const dentro = (PILAR - ESP) / 2;
+    const px = x + n[0] * dentro, pz = z + n[1] * dentro;
+    const parede = peca(paredes, MAT.parede, arestaVedacao[i], [px, y, pz], crescer);
+    parede.obj.rotation.y = giro;
+
+    const pos = [px + Math.cos(giro) * cx, y + sill + hj / 2, pz - Math.sin(giro) * cx];
+    const aceso = (i * 7 + j * 3) % 5 < 3;
+    const janela = peca(vidros, porta ? MAT.porta : aceso ? MAT.vidroAceso : MAT.vidro,
+      arestaVedacao[i], pos, encaixar(pos, n));
+    janela.obj.rotation.y = giro;
+    vaos.push({ parede, janela });
+  });
+}
+
+// --- Acabamento: platibanda, caixa d'água, degrau e árvores
+const platibanda = peca([
+  caixa(12.9, 0.9, 0.2, 0, 0.45, 4.85), caixa(12.9, 0.9, 0.2, 0, 0.45, -4.85),
+  caixa(0.2, 0.9, 9.5, 6.35, 0.45, 0), caixa(0.2, 0.9, 9.5, -6.35, 0.45, 0),
+], MAT.parede, arestaFinal, [0, TOPO, 0], crescer);
+const caixaDagua = peca([caixa(3, 0.8, 2.6, 0, 0.4, 0)], MAT.concreto, arestaFinal, [-2, TOPO, -1.5], crescer);
+const degrau = peca([caixa(3.4, 0.3, 0.9, 0, 0.15, 0)], MAT.aterro, arestaFinal, [0, 0, 5.95], crescer);
+const arvores = [[-8.6, 6.6, 1], [8.6, 5.2, 0.8], [8.7, -6.4, 1.1], [-8.6, -5.6, 0.85]].map(([x, z, s]) =>
+  peca([
+    new THREE.CylinderGeometry(0.12 * s, 0.16 * s, 1.2 * s, 6).translate(0, 0.6 * s, 0),
+    new THREE.ConeGeometry(1.1 * s, 3.2 * s, 7).translate(0, 2.6 * s, 0),
+  ], MAT.copa, arestaFinal, [x, 0, z], (o, p) => o.scale.setScalar(p)));
+
+// --- Cota de altura: linha amarela que acompanha a obra
+const cota = { h: 0, alfa: 0 };
+const cotaEl = $('#cota');
+const cotaMat = new THREE.LineBasicMaterial({ color: COR.amarelo, transparent: true });
+const segmento = (...pts) => new THREE.LineSegments(
+  new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), cotaMat);
+const cotaLinha = segmento(0, 0, 0, 0, 1, 0);
+const tracos = [-1.4, 0.4, 0]; // linha de chamada e traço inclinado
+const cotaPe = segmento(tracos[0], 0, 0, tracos[1], 0, 0, -0.25, -0.25, 0, 0.25, 0.25, 0);
+const cotaTopo = cotaPe.clone();
+const cotaGrupo = new THREE.Group().add(cotaLinha, cotaPe, cotaTopo);
+cotaGrupo.position.set(8.8, 0.05, -5);
+scene.add(cotaGrupo);
+
+/* ---------- Câmera: ângulos em graus, animados pelo GSAP ---------- */
+const cam = { giro: 0, altura: 64, alvo: 0, zoom: 1.08 }; // começa quase em planta
+let largura = 1, altura = 1, distBase = 45;
+let sujo = true; // só desenha quando algo mudou
+
+function ajustarTamanho() {
+  largura = canvas.clientWidth || innerWidth;
+  altura = canvas.clientHeight || innerHeight;
+  camera.aspect = largura / altura;
+  // Área livre para o prédio: à direita do texto ou, em telas em pé, acima dele
+  const [uw, uh] = emPe.matches ? [largura * 0.98, altura * 0.5] : [largura * 0.6, altura * 0.84];
+  distBase = 10 * altura / (Math.min(uw, uh) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  const [dx, dy] = emPe.matches ? [0, altura * 0.165] : [-largura * 0.19, -altura * 0.02];
+  camera.setViewOffset(largura, altura, dx, dy, largura, altura);
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // limite de nitidez
+    renderer.setSize(largura, altura, false);
+  }
+  sujo = true;
+}
+addEventListener('resize', ajustarTamanho);
+ajustarTamanho();
+
+const ponta = new THREE.Vector3();
+function desenhar() {
+  if (!sujo || !renderer) return;
+  sujo = false;
+
+  for (const { obj, p, mover } of pecas) {
+    obj.visible = p > 0.001;
+    if (obj.visible) mover(obj, p);
+  }
+
+  const a = THREE.MathUtils.degToRad(cam.giro), e = THREE.MathUtils.degToRad(cam.altura);
+  const d = distBase * cam.zoom;
+  camera.position.set(Math.sin(a) * Math.cos(e) * d, cam.alvo + Math.sin(e) * d, Math.cos(a) * Math.cos(e) * d);
+  camera.lookAt(0, cam.alvo, 0);
+  camera.updateMatrixWorld();
+  scene.fog.near = d + 6;
+  scene.fog.far = d + 70;
+
+  cotaGrupo.visible = cota.alfa > 0.01;
+  cotaMat.opacity = cota.alfa;
+  cotaLinha.scale.y = Math.max(cota.h, 0.001);
+  cotaTopo.position.y = cota.h;
+  cotaEl.style.visibility = cotaGrupo.visible ? 'visible' : 'hidden';
+  if (cotaGrupo.visible) {
+    cotaEl.textContent = cota.h.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' m';
+    ponta.set(cotaGrupo.position.x, cota.h, cotaGrupo.position.z).project(camera);
+    const x = Math.min((ponta.x + 1) / 2 * largura, largura - cotaEl.offsetWidth / 2 - 8);
+    const y = (1 - ponta.y) / 2 * altura - 14;
+    cotaEl.style.opacity = cota.alfa;
+    cotaEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  }
+
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+}
+
+/* =====================================================================
+   GSAP: timeline da obra
+   Duração 4 = as quatro alturas de tela entre a primeira e a última seção.
+   No tempo 1 a Fundação ocupa a tela; no 2, a Estrutura; e assim por diante.
+   ===================================================================== */
+const ETAPA_PRONTA = [0, 1.22, 2.25, 3.02, 4]; // tempo em que cada etapa está concluída
+
+function criarObra() {
+  const tl = gsap.timeline({
+    paused: true,
+    defaults: { ease: 'power2.out' },
+    onUpdate: () => { sujo = true; },
+  });
+  const clarear = (mat, t, d = 0.12) => {
+    const { r, g, b } = new THREE.Color(COR.linha);
+    tl.to(mat.color, { r, g, b, duration: d, ease: 'none' }, t);
+  };
+
+  // Câmera: da planta para a perspectiva, subindo junto com o prédio
+  tl.to(cam, { giro: 32, altura: 30, zoom: 0.98, alvo: 0.5, duration: 0.95, ease: 'sine.inOut' }, 0.05)
+    .to(cam, { giro: 40, altura: 20, zoom: 1, alvo: 6.4, duration: 0.9, ease: 'sine.inOut' }, 1.15)
+    .to(cam, { giro: 28, altura: 17, duration: 0.8, ease: 'sine.inOut' }, 2.2);
+
+  // Fundação
+  tl.to(cota, { alfa: 1, duration: 0.1 }, 0.4)
+    .to(cota, { h: 0.6, duration: 0.5 }, 0.45)
+    .to(sapatas, { p: 1, duration: 0.25, stagger: 0.035 }, 0.4)
+    .to(baldrame, { p: 1, duration: 0.25 }, 0.95);
+  clarear(arestaFundacao, 1.1);
+
+  // Estrutura, um pavimento por vez
+  tl.to(aterro, { p: 1, duration: 0.12 }, 1.2)
+    .to(lajeTerreo, { p: 1, duration: 0.08 }, 1.27)
+    .to(cota, { h: BASE, duration: 0.08 }, 1.27);
+  estrutura.forEach(({ pilares, vigas, laje }, i) => {
+    const t = 1.33 + i * 0.2;
+    tl.to(pilares, { p: 1, duration: 0.07, stagger: 0.003 }, t)
+      .to(cota, { h: BASE + (i + 1) * PE, duration: 0.1 }, t)
+      .to(vigas, { p: 1, duration: 0.09 }, t + 0.08)
+      .to(laje, { p: 1, duration: 0.09 }, t + 0.13);
+    clarear(arestaEstrutura[i], t + 0.2);
+  });
+
+  // Vedação: paredes em sequência, com as janelas logo atrás
+  vaos.forEach(({ parede, janela }, k) => {
+    const t = 2.27 + k * 0.0135;
+    tl.to(parede, { p: 1, duration: 0.09 }, t)
+      .to(janela, { p: 1, duration: 0.1 }, t + 0.07);
+  });
+  arestaVedacao.forEach((mat, i) => clarear(mat, 2.49 + i * 0.135));
+  tl.to(platibanda, { p: 1, duration: 0.08 }, 2.92)
+    .to(cota, { h: ALTURA_FINAL, duration: 0.08 }, 2.92)
+    .to(caixaDagua, { p: 1, duration: 0.07 }, 2.93);
+
+  // Entrega: volta completa, árvores e luzes
+  const luz = new THREE.Color(COR.amarelo);
+  tl.to(cota, { alfa: 0, duration: 0.08, ease: 'none' }, 3.06)
+    .to(cam, { giro: '+=360', duration: 0.94, ease: 'sine.inOut' }, 3.06)
+    .to([degrau, ...arvores], { p: 1, duration: 0.15, stagger: 0.04 }, 3.08)
+    .to(MAT.vidroAceso.emissive, { r: luz.r, g: luz.g, b: luz.b, duration: 0.35, ease: 'none' }, 3.25)
+    .to(MAT.vidroAceso.color, { r: 0, g: 0, b: 0, duration: 0.35, ease: 'none' }, 3.25);
+
+  return tl;
+}
+
+/* ---------- Barra de progresso ---------- */
+const barra = $('#barra');
+const links = [...document.querySelectorAll('.progresso a')];
+let etapaAtual = -1;
+function marcarEtapa(i) {
+  if (i === etapaAtual) return false;
+  etapaAtual = i;
+  links.forEach((a, k) => k === i ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current'));
+  return true;
+}
+
+// O SplitText mede as letras, então a fonte precisa estar carregada (com limite de espera)
+await Promise.race([
+  document.fonts.load('500 100px Dosis').catch(() => {}),
+  new Promise((ok) => setTimeout(ok, 1500)),
+]);
+
+ScrollTrigger.config({ ignoreMobileResize: true }); // a barra do navegador móvel não recalcula tudo
+const percurso = { trigger: 'main', start: 'top top', end: 'bottom bottom' };
+const mm = gsap.matchMedia();
+
+/* ---------- Modo normal ---------- */
+mm.add('(prefers-reduced-motion: no-preference)', () => {
+  // LENIS: rolagem suave, sincronizada com o relógio do GSAP e com o ScrollTrigger
+  const lenis = new Lenis({ anchors: true }); // anchors: os links da barra também deslizam
+  const quadro = (time) => lenis.raf(time * 1000);
+  lenis.on('scroll', ScrollTrigger.update);
+  gsap.ticker.add(quadro);
+  gsap.ticker.lagSmoothing(0);
+
+  // SCROLLTRIGGER: a rolagem conduz a obra; rolar para cima a desfaz
+  const obra = criarObra();
+  obra.fromTo(barra, { scaleX: 0 }, { scaleX: 1, duration: 4, ease: 'none' }, 0);
+  ScrollTrigger.create({
+    ...percurso, animation: obra, scrub: 0.6,
+    onUpdate: (self) => marcarEtapa(Math.round(self.progress * 4)),
+    onRefresh: (self) => marcarEtapa(Math.round(self.progress * 4)),
+  });
+
+  // SPLITTEXT: título letra por letra, do amarelo para o claro como as peças da obra
+  const titulo = SplitText.create('h1', { type: 'words,chars' });
+  document.documentElement.classList.remove('carregando');
+  gsap.from(titulo.chars, {
+    yPercent: 60, opacity: 0, color: '#ffd23f',
+    duration: 0.9, ease: 'power3.out', stagger: 0.06, delay: 0.1,
+  });
+  gsap.from('#abertura p', { y: 24, opacity: 0, duration: 0.8, ease: 'power2.out', delay: 0.9 });
+  gsap.to('#abertura .texto', {
+    autoAlpha: 0, y: -40, ease: 'none',
+    scrollTrigger: { trigger: '#abertura', start: 'top top', end: () => emPe.matches ? '22% top' : '40% top', scrub: true },
+  });
+
+  // Textos das etapas: fade com deslocamento, na entrada e na saída
+  gsap.utils.toArray('section:not(#abertura) .texto').forEach((texto) => {
+    gsap.from(texto.children, {
+      y: 48, autoAlpha: 0, duration: 0.7, ease: 'power2.out', stagger: 0.09,
+      scrollTrigger: {
+        trigger: texto,
+        start: () => emPe.matches ? 'top 88%' : 'top 78%',
+        end: () => emPe.matches ? 'bottom 66%' : 'bottom 36%',
+        toggleActions: 'play reverse play reverse',
+      },
+    });
+  });
+
+  return () => {
+    gsap.ticker.remove(quadro);
+    lenis.destroy();
+    sujo = true;
+  };
+});
+
+/* ---------- prefers-reduced-motion: sem Lenis, sem giro e sem deslocamentos.
+   Cada seção mostra direto a sua etapa concluída. ---------- */
+mm.add('(prefers-reduced-motion: reduce)', () => {
+  document.documentElement.classList.remove('carregando');
+  const obra = criarObra();
+  etapaAtual = -1;
+  const mostrar = (self) => {
+    const i = Math.round(self.progress * 4);
+    if (!marcarEtapa(i)) return;
+    obra.time(ETAPA_PRONTA[i]);
+    gsap.set(barra, { scaleX: i / 4 });
+    sujo = true;
+  };
+  ScrollTrigger.create({ ...percurso, onUpdate: mostrar, onRefresh: mostrar });
+  return () => { etapaAtual = -1; sujo = true; };
+});
+
+// O mesmo relógio do GSAP desenha a cena do Three.js
+gsap.ticker.add(desenhar);
+</script>
+</body>
+</html>
